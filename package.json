@@ -1,0 +1,37 @@
+{
+  "name": "kiwikv",
+  "version": "0.1.0",
+  "description": "Client for kiwikv: a key-value store with version history, expiring keys, counters and compare-and-swap.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "sideEffects": false,
+  "engines": { "node": ">=18" },
+  "keywords": ["kiwikv", "key-value", "kv", "database", "versioning", "cloudflare", "edge"],
+  "homepage": "https://kiwikv.my.id/docs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kiwikvhq/kiwikv-js.git"
+  },
+  "bugs": {
+    "url": "https://github.com/kiwikvhq/kiwikv-js/issues"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run check && npm test && npm run build"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
