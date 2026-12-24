@@ -5,8 +5,10 @@ A small client for [kiwikv](https://kiwikv.my.id), a key-value store with versio
 No dependencies. Runs wherever `fetch` does: Node 18+, Deno, Bun, browsers and Cloudflare Workers.
 
 ```bash
-npm install kiwikv
+npm install github:kiwikvhq/kiwikv-js
 ```
+
+The package isn't on npm yet. This installs the same `kiwikv` package from GitHub, so the import below stays the same. pnpm, yarn and bun take the same `github:kiwikvhq/kiwikv-js`.
 
 ```ts
 import { KiwiKV } from "kiwikv";
@@ -134,6 +136,8 @@ npm install
 npm test        # unit tests against a fake fetch
 npm run build   # writes dist/
 ```
+
+`dist/` is committed, because installs from GitHub use it as it is. After changing `src/`, run `npm run build` and commit `dist/` too; a test fails when it is out of date.
 
 Bugs and ideas: https://github.com/kiwikvhq/kiwikv-js/issues
 
