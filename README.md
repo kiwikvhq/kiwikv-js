@@ -8,7 +8,7 @@ No dependencies. Runs wherever `fetch` does: Node 18+, Deno, Bun, browsers and C
 npm install github:kiwikvhq/kiwikv-js
 ```
 
-The package isn't on npm yet. This installs the same `kiwikv` package from GitHub, so the import below stays the same. pnpm, yarn and bun take the same `github:kiwikvhq/kiwikv-js`.
+The package isn't on npm yet. This installs the same `kiwikv` package from GitHub, so the import below stays the same. pnpm and yarn take the same `github:kiwikvhq/kiwikv-js`.
 
 ```ts
 import { KiwiKV } from "kiwikv";
