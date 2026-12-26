@@ -33,8 +33,10 @@ export class KiwiError extends Error {
     }
 }
 const keyPath = (key) => {
-    if (typeof key !== "string" || key === "" || key.includes("/"))
-        throw new TypeError('key must be 1 to 512 bytes, without "/"');
+    // "." and ".." would be read as folders in the address.
+    if (typeof key !== "string" || key === "" || key === "." || key === ".." || key.includes("/")) {
+        throw new TypeError('key must be 1 to 512 bytes, without "/", and not "." or ".."');
+    }
     return `/kv/${encodeURIComponent(key)}`;
 };
 async function fail(res) {

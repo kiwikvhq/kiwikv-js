@@ -42,11 +42,19 @@ describe("KiwiKV", () => {
     expect(await kv.getEntry("text")).toMatchObject({ value: "héllo", versionId: "v1" });
   });
 
-  it("encodes keys and refuses a slash", async () => {
+  it('encodes keys and refuses a slash, "." and ".."', async () => {
     const { calls, kv } = fake(() => new Response("x"));
     await kv.get("a b?c");
     expect(calls[0].url).toBe("https://kv.test/kv/a%20b%3Fc");
     await expect(kv.get("a/b")).rejects.toThrow(TypeError);
+    // "." and ".." would be read as folders in the address: "." would list the keys.
+    for (const key of [".", ".."]) {
+      await expect(kv.get(key)).rejects.toThrow(TypeError);
+      await expect(kv.put(key, "x")).rejects.toThrow(TypeError);
+      await expect(kv.delete(key)).rejects.toThrow(TypeError);
+      await expect(kv.versions(key)).rejects.toThrow(TypeError);
+    }
+    expect(calls).toHaveLength(1);
     await kv.get("doc", { version: "v 1" });
     expect(calls[1].url).toBe("https://kv.test/kv/doc?version=v%201");
   });
