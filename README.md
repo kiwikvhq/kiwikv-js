@@ -5,10 +5,10 @@ A small client for [kiwikv](https://kiwikv.my.id), a key-value store with versio
 No dependencies. Runs wherever `fetch` does: Node 18+, Deno, Bun, browsers and Cloudflare Workers.
 
 ```bash
-npm install github:kiwikvhq/kiwikv-js
+npm install kiwikv
 ```
 
-The package isn't on npm yet. This installs the same `kiwikv` package from GitHub, so the import below stays the same. pnpm and yarn take the same `github:kiwikvhq/kiwikv-js`.
+pnpm, yarn and Bun take the same name: `pnpm add kiwikv`.
 
 ```ts
 import { KiwiKV } from "kiwikv";
@@ -143,9 +143,8 @@ Bugs and ideas: https://github.com/kiwikvhq/kiwikv-js/issues
 
 ## Releasing
 
-1. Bump `version` in package.json and commit.
-2. `npm login`, then `npm publish --access public` (it checks, tests and builds first).
-3. Tag the commit: `git tag v0.1.0 && git push --tags`.
+1. Bump `version` in package.json and package-lock.json, and commit.
+2. In a fresh clone: `npm install`, `npm login`, then `npm publish` (it checks, tests and builds first).
 
 ## License
 
