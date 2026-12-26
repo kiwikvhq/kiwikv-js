@@ -1,6 +1,6 @@
 {
   "name": "kiwikv",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Client for kiwikv: a key-value store with version history, expiring keys, counters and compare-and-swap.",
   "license": "MIT",
   "type": "module",

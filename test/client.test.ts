@@ -59,6 +59,12 @@ describe("KiwiKV", () => {
     expect(calls[1].url).toBe("https://kv.test/kv/doc?version=v%201");
   });
 
+  it("sends other calls to the same host, whatever the path", async () => {
+    const { calls, kv } = fake(() => new Response("x"));
+    for (const path of ["/usage", "usage", "@other.test/x", ".other.test/x"]) await kv.request(path);
+    expect(calls.map((c) => c.url)).toEqual(["/usage", "/usage", "/@other.test/x", "/.other.test/x"].map((p) => `https://kv.test${p}`));
+  });
+
   it("puts strings, JSON and bytes with their options as headers", async () => {
     const { calls, kv } = fake(() => new Response("", { headers: { "X-Version-Id": "v2", "Kiwi-Expires-At": "2000000000" } }));
     const saved = await kv.put("k", "text", { ifMatch: "v1", expiresIn: 60, maxVersions: 3 });

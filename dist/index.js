@@ -89,7 +89,8 @@ export class KiwiKV {
     async request(path, init = {}) {
         const headers = new Headers(init.headers);
         headers.set("Authorization", `Bearer ${this.#apiKey}`);
-        return this.#fetch(this.baseUrl + path, { ...init, headers });
+        // Without the "/", the path could change the host the key goes to.
+        return this.#fetch(this.baseUrl + (path.startsWith("/") ? path : `/${path}`), { ...init, headers });
     }
     /** The newest value (or an older `version`); null when the key doesn't exist. */
     async get(key, options = {}) {
