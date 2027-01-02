@@ -1,7 +1,8 @@
 /**
  * kiwikv: a small client for the kiwikv key-value API, with version history,
  * expiring keys, counters and compare-and-swap. No dependencies; runs where
- * `fetch` does (Node 18+, Deno, Bun, browsers, Cloudflare Workers).
+ * `fetch` does (Node 18+, Deno, Bun, Cloudflare Workers). Not for a web page,
+ * where anyone could read the API key: that is what browser.ts is for.
  *
  *   import { KiwiKV } from "kiwikv";
  *   const kv = new KiwiKV({ apiKey: process.env.KIWI_KEY! });
@@ -74,10 +75,27 @@ function body(value, contentType) {
     }
     return { body: JSON.stringify(value), type: contentType ?? "application/json" };
 }
+/** The largest value kept in memory for `cache`, and how much of them all. */
+const KEEP_VALUE = 64 * 1024;
+const KEEP_TOTAL = 16 * 1024 * 1024;
+/** What an entry takes besides its value, roughly. */
+const KEEP_OVERHEAD = 512;
+/** Keys whose last write's time is remembered. */
+const WROTE_MAX = 10_000;
+const sizeOf = (key, a) => a.body.byteLength + 2 * key.length + KEEP_OVERHEAD;
+const responseOf = (a) => new Response(a.body.slice(0), { status: a.status, headers: a.headers });
 export class KiwiKV {
     baseUrl;
     #apiKey;
     #fetch;
+    /** Newest values read with `cache`, the oldest first. */
+    #kept = new Map();
+    #keptSize = 0;
+    /** Reads with `cache` under way, so that many at once make one call. A write takes its key out: what was asked before it isn't kept. */
+    #asking = new Map();
+    /** When this client last wrote a key, the oldest first; and, for keys no longer in it, the latest that can have been. */
+    #wrote = new Map();
+    #wroteOthers = 0;
     constructor(options) {
         if (!options?.apiKey)
             throw new TypeError("apiKey is required (an API key from the dashboard, kiwi_…)");
@@ -92,6 +110,104 @@ export class KiwiKV {
         // Without the "/", the path could change the host the key goes to.
         return this.#fetch(this.baseUrl + (path.startsWith("/") ? path : `/${path}`), { ...init, headers });
     }
+    /** Forgets what was kept of a key (or of all keys): the next read asks the API. This client's own writes do it. */
+    forget(key) {
+        if (key === undefined) {
+            this.#kept.clear();
+            this.#asking.clear();
+            this.#keptSize = 0;
+            return;
+        }
+        this.#asking.delete(key);
+        const old = this.#kept.get(key);
+        if (!old)
+            return;
+        this.#keptSize -= sizeOf(key, old);
+        this.#kept.delete(key);
+    }
+    #keep(key, answer) {
+        const size = sizeOf(key, answer);
+        this.forget(key);
+        if (answer.body.byteLength > KEEP_VALUE || answer.until <= Date.now())
+            return;
+        for (const oldest of this.#kept.keys()) {
+            if (this.#keptSize + size <= KEEP_TOTAL)
+                break;
+            this.forget(oldest);
+        }
+        this.#kept.set(key, answer);
+        this.#keptSize += size;
+    }
+    /** A change to a key. Forgotten before and after: a read sent meanwhile may have the old value. */
+    async #write(key, path, init) {
+        this.forget(key);
+        try {
+            return await this.request(path, init);
+        }
+        finally {
+            this.forget(key);
+            this.#wrote.delete(key); // re-insert: Map order is the eviction order
+            this.#wrote.set(key, Date.now());
+            if (this.#wrote.size > WROTE_MAX) {
+                const [oldest, at] = this.#wrote.entries().next().value;
+                this.#wrote.delete(oldest);
+                this.#wroteOthers = at;
+            }
+        }
+    }
+    /** The API may still keep a value from before this client's last write of the key: ask for none that old. */
+    #sinceWrite(key, seconds) {
+        const wrote = this.#wrote.get(key) ?? this.#wroteOthers;
+        return Math.min(seconds, Math.max(0, Math.floor((Date.now() - wrote) / 1000) - 1));
+    }
+    /** Asks for the newest value, and keeps the answer unless the key is written meanwhile. */
+    #ask(key, seconds) {
+        const at = Date.now();
+        const answered = async () => {
+            const res = await this.request(keyPath(key), { headers: { "Kiwi-Cache": String(this.#sinceWrite(key, seconds)) } });
+            const body = await res.arrayBuffer();
+            const expires = Number(res.headers.get("Kiwi-Expires-At") ?? Infinity);
+            return {
+                status: res.status,
+                headers: res.headers,
+                body,
+                // It may have been kept by the API for a while already.
+                at: at - (Number(res.headers.get("Age")) || 0) * 1000,
+                // In whole seconds, rounded up: the value may be gone a second before.
+                until: Number.isFinite(expires) ? (expires - 1) * 1000 : Infinity,
+            };
+        };
+        // Still the read this key waits for: no write took it out, and no later read took its place.
+        const current = () => this.#asking.get(key) === asking;
+        const asking = answered().then((answer) => {
+            if (current()) {
+                this.#asking.delete(key);
+                if (answer.status === 200 || answer.status === 404)
+                    this.#keep(key, answer);
+            }
+            return answer;
+        }, (err) => {
+            if (current())
+                this.#asking.delete(key);
+            throw err;
+        });
+        this.#asking.set(key, asking);
+        return asking;
+    }
+    /** The newest value, at most `seconds` old: from memory, from a call under way, or from a call of its own. */
+    async #cached(key, seconds) {
+        const fresh = (a) => Date.now() - a.at < seconds * 1000 && Date.now() < a.until;
+        const kept = this.#kept.get(key);
+        if (kept && fresh(kept))
+            return responseOf(kept);
+        const asking = this.#asking.get(key);
+        if (asking) {
+            const shared = await asking.catch(() => null);
+            if (shared && fresh(shared))
+                return responseOf(shared);
+        }
+        return responseOf(await this.#ask(key, seconds));
+    }
     /** The newest value (or an older `version`); null when the key doesn't exist. */
     async get(key, options = {}) {
         const entry = await this.getEntry(key, options);
@@ -99,8 +215,14 @@ export class KiwiKV {
     }
     /** The value with its version id, time and expiry; null when the key doesn't exist. */
     async getEntry(key, options = {}) {
-        const q = options.version ? `?version=${encodeURIComponent(options.version)}` : "";
-        const res = await this.request(keyPath(key) + q);
+        const { version, cache } = options;
+        if (cache !== undefined && !(Number.isInteger(cache) && cache >= 0 && cache <= 3600)) {
+            throw new TypeError("cache must be a whole number of seconds from 0 to 3600");
+        }
+        const q = version ? `?version=${encodeURIComponent(version)}` : "";
+        const res = cache && !version
+            ? await this.#cached(key, cache)
+            : await this.request(keyPath(key) + q, cache === undefined ? {} : { headers: { "Kiwi-Cache": String(cache) } });
         if (res.status === 404)
             return null;
         if (!res.ok)
@@ -132,7 +254,7 @@ export class KiwiKV {
         }
         if (options.maxVersions !== undefined)
             headers["Kiwi-Max-Versions"] = String(options.maxVersions);
-        const res = await this.request(keyPath(key), {
+        const res = await this.#write(key, keyPath(key), {
             method: "PUT",
             body: b.body,
             headers,
@@ -145,7 +267,7 @@ export class KiwiKV {
     }
     /** Deletes the key. Its versions stay for 30 days and can be read or restored. */
     async delete(key) {
-        const res = await this.request(keyPath(key), { method: "DELETE" });
+        const res = await this.#write(key, keyPath(key), { method: "DELETE" });
         if (!res.ok && res.status !== 404)
             return fail(res);
         await res.body?.cancel();
@@ -160,7 +282,7 @@ export class KiwiKV {
         if (options.expiresAt !== undefined) {
             headers["Kiwi-Expires-At"] = String(options.expiresAt instanceof Date ? Math.floor(options.expiresAt.getTime() / 1000) : options.expiresAt);
         }
-        const res = await this.request(`${keyPath(key)}/incr`, { method: "POST", body: String(by), headers });
+        const res = await this.#write(key, `${keyPath(key)}/incr`, { method: "POST", body: String(by), headers });
         if (!res.ok)
             return fail(res);
         return Number((await res.text()).trim());

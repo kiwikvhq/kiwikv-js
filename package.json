@@ -1,6 +1,6 @@
 {
   "name": "kiwikv",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Client for kiwikv: a key-value store with version history, expiring keys, counters and compare-and-swap.",
   "license": "MIT",
   "type": "module",
@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "default": "./dist/browser.js"
     }
   },
   "files": ["dist", "README.md", "LICENSE"],

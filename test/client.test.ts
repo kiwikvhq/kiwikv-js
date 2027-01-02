@@ -132,4 +132,34 @@ describe("KiwiKV", () => {
     expect(out).toMatchObject({ apiKey: "kiwi_new", keyId: "k1" });
     expect(out.client).toBeInstanceOf(KiwiKV);
   });
+
+  it("answers a repeat from memory with cache, until its own write", async () => {
+    let n = 0;
+    const { calls, kv } = fake((c) => (c.method === "GET" ? json({ n: ++n }) : new Response("", { headers: { "X-Version-Id": "v" } })));
+    const asked = () => calls.map((c) => `${c.method} ${c.headers.get("Kiwi-Cache") ?? "-"}`);
+    const first = await kv.get<{ n: number }>("price", { cache: 60 });
+    first!.n = 99; // the caller's own copy
+    expect(await kv.get("price", { cache: 60 })).toEqual({ n: 1 });
+    expect(await Promise.all([kv.get("other", { cache: 60 }), kv.get("other", { cache: 60 })])).toEqual([{ n: 2 }, { n: 2 }]);
+    expect(asked()).toEqual(["GET 60", "GET 60"]);
+
+    expect(await kv.get("price")).toEqual({ n: 3 });
+    expect(await kv.get("price", { cache: 0 })).toEqual({ n: 4 });
+    await kv.put("price", "x");
+    expect(await kv.get("price", { cache: 60 })).toEqual({ n: 5 }); // and it asks the API for the newest
+    expect(asked().slice(2)).toEqual(["GET -", "GET 0", "PUT -", "GET 0"]);
+    kv.forget();
+    expect(await kv.get("price", { cache: 60 })).toEqual({ n: 6 });
+    for (const cache of [-1, 1.5, 3601, NaN]) await expect(kv.get("price", { cache })).rejects.toThrow(TypeError);
+  });
+
+  it("keeps no refusal and nothing the API has had for too long", async () => {
+    const answers = [new Response("wait", { status: 429 }), new Response("a", { headers: { Age: "50" } }), new Response("b")];
+    const { calls, kv } = fake(() => answers.shift()!);
+    await expect(kv.get("k", { cache: 60 })).rejects.toMatchObject({ isRateLimited: true });
+    expect(await kv.get("k", { cache: 60, as: "text" })).toBe("a");
+    expect(await kv.get("k", { cache: 60, as: "text" })).toBe("a");
+    expect(await kv.get("k", { cache: 30, as: "text" })).toBe("b");
+    expect(calls).toHaveLength(3);
+  });
 });

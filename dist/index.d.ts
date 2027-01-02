@@ -1,7 +1,8 @@
 /**
  * kiwikv: a small client for the kiwikv key-value API, with version history,
  * expiring keys, counters and compare-and-swap. No dependencies; runs where
- * `fetch` does (Node 18+, Deno, Bun, browsers, Cloudflare Workers).
+ * `fetch` does (Node 18+, Deno, Bun, Cloudflare Workers). Not for a web page,
+ * where anyone could read the API key: that is what browser.ts is for.
  *
  *   import { KiwiKV } from "kiwikv";
  *   const kv = new KiwiKV({ apiKey: process.env.KIWI_KEY! });
@@ -45,6 +46,18 @@ export type PutOptions = {
     maxVersions?: number | "default";
     /** Default: application/json for objects, numbers and booleans, text/plain for strings, else application/octet-stream. */
     contentType?: string;
+};
+export type ReadOptions = {
+    /** An older version, by its id. */
+    version?: string;
+    as?: ReadAs;
+    /**
+     * How old the answer may be, in seconds (up to 3600). A repeat within that
+     * time is answered from this app's memory, without a call, and other calls
+     * cost the lower read price. 0: the newest, whatever the dashboard's cheaper
+     * reads say. Without it, reads are as the dashboard says.
+     */
+    cache?: number;
 };
 export type KeyListing = {
     key: string;
@@ -93,16 +106,12 @@ export declare class KiwiKV {
     constructor(options: KiwiKVOptions);
     /** One API call; answers the Response as it came, errors included. */
     request(path: string, init?: RequestInit): Promise<Response>;
+    /** Forgets what was kept of a key (or of all keys): the next read asks the API. This client's own writes do it. */
+    forget(key?: string): void;
     /** The newest value (or an older `version`); null when the key doesn't exist. */
-    get<T = unknown>(key: string, options?: {
-        version?: string;
-        as?: ReadAs;
-    }): Promise<T | null>;
+    get<T = unknown>(key: string, options?: ReadOptions): Promise<T | null>;
     /** The value with its version id, time and expiry; null when the key doesn't exist. */
-    getEntry<T = unknown>(key: string, options?: {
-        version?: string;
-        as?: ReadAs;
-    }): Promise<Entry<T> | null>;
+    getEntry<T = unknown>(key: string, options?: ReadOptions): Promise<Entry<T> | null>;
     /** Whether the key exists, without downloading it. */
     has(key: string): Promise<boolean>;
     /** Saves a new version. Strings are text, bytes and blobs are binary, anything else is JSON. */

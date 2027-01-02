@@ -2,7 +2,7 @@
 
 A small client for [kiwikv](https://kiwikv.my.id), a key-value store with version history: every save is kept as a version you can read or restore, with expiring keys, counters and compare-and-swap.
 
-No dependencies. Runs wherever `fetch` does: Node 18+, Deno, Bun, browsers and Cloudflare Workers.
+No dependencies. Runs wherever `fetch` does: Node 18+, Deno, Bun and Cloudflare Workers. For a web page there is a client of its own, which needs no API key: see [In a web page](#in-a-web-page).
 
 ```bash
 npm install kiwikv
@@ -42,6 +42,15 @@ await kv.get("doc", { as: "bytes" });     // force "text", "json" or "bytes"
 await kv.getEntry("doc");                 // { value, versionId, updatedAt, contentType, expiresAt }
 await kv.has("doc");                      // true or false, without downloading
 ```
+
+When a value may be a little old, say how many seconds with `cache` (up to 3600):
+
+```ts
+await kv.get("price", { cache: 60 });     // asks the API
+await kv.get("price", { cache: 60 });     // within a minute: from this app's memory, with no call
+```
+
+A repeat makes no call, so it isn't counted or billed, and many reads of a key at once make one call. On pay as you go, the calls it does make cost the cheaper read price. This client's own writes show at once; a change made elsewhere can take that many seconds. `cache: 0` asks for the newest, and `kv.forget("price")` (or `kv.forget()` for every key) empties the memory. It holds values up to 64 KB, 16 MB in all, for as long as the process runs: on serverless platforms that can be a single request.
 
 Values come back by their content type: JSON is parsed, text is a string, anything else is a `Uint8Array`.
 
@@ -114,6 +123,28 @@ await client.put("hello", "from the agent");
 ```
 
 The person signs in, checks the code and presses Approve; `connect` then answers with a working client. It throws if they deny or the code expires (10 minutes).
+
+## In a web page
+
+`kiwikv/browser` lets a page with no server save data, with an app id in place of an API key. Switch on browser access in the dashboard and add your page's web address first. Never put an API key in a page.
+
+```ts
+import { KiwiApp } from "kiwikv/browser";
+
+const app = new KiwiApp("app_…");
+await app.start();                             // a guest, or the visitor from last time
+await app.put("games", ["Sudoku", "Catur"]);   // only this visitor's
+await app.get("games");
+button.onclick = () => app.signIn();           // the same data on another device
+
+const space = await app.createSpace("Game night", "Sari");
+const { link } = await space.invite();         // someone else joins with the link
+await space.put("games", ["Domino", "Halma"]); // one list for both
+
+await app.public.get("pick:games");            // what your API key saved for everyone
+```
+
+Refusals throw `KiwiAppError` with a `code`. The guide is at https://kiwikv.my.id/docs#web-page.
 
 ## Options
 
